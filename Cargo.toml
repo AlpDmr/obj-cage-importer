@@ -1,0 +1,18 @@
+[package]
+# The crate name sets the built file's name, `plugin.wasm`; plugin.json names it as the module.
+name = "plugin"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+wit-bindgen = "0.63"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

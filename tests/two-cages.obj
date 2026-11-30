@@ -1,0 +1,27 @@
+# Two objects, Z up: a box cage of quads and a pyramid of a quad and four triangles.
+o Box
+v 0 0 0
+v 20 0 0
+v 20 10 0
+v 0 10 0
+v 0 0 10
+v 20 0 10
+v 20 10 10
+v 0 10 10
+f 1 4 3 2
+f 5 6 7 8
+f 1 2 6 5
+f 2 3 7 6
+f 3 4 8 7
+f 4 1 5 8
+o Pyramid
+v 40 0 0
+v 60 0 0
+v 60 20 0
+v 40 20 0
+v 50 10 15
+f -5 -2 -3 -4
+f -5 -4 -1
+f -4 -3 -1
+f -3 -2 -1
+f -2 -5 -1

@@ -1,0 +1,34 @@
+{
+  "id": "obj-cage-importer",
+  "name": "OBJ Cage Importer",
+  "version": "0.1.0",
+  "description": "Opens the polygon cages in an OBJ file as editable Forms, one per object.",
+  "min_host_version": "0.52.0",
+  "updates": {"github": "AlpDmr/obj-cage-importer"},
+  "capabilities": ["formats@0.2", "evaluate@0.2"],
+  "runtime": {
+    "module": "plugin.wasm",
+    "commands": [],
+    "entries": [{
+      "name": "open",
+      "kind": "importer",
+      "extensions": ["obj"],
+      "label": "OBJ cages as Forms",
+      "file_first": true,
+      "input_schema": {"type": "object", "properties": {
+        "units": {"type": "string", "title": "One unit in the file is", "default": "mm", "oneOf": [
+          {"const": "mm", "title": "1 millimetre"},
+          {"const": "cm", "title": "1 centimetre"},
+          {"const": "m", "title": "1 metre"},
+          {"const": "in", "title": "1 inch"},
+          {"const": "ft", "title": "1 foot"}
+        ]},
+        "up": {"type": "string", "title": "Up axis in the file", "default": "y", "oneOf": [
+          {"const": "y", "title": "Y up (stand it up along Z)"},
+          {"const": "z", "title": "Z up (keep as is)"}
+        ]}
+      }}
+    }],
+    "limits": {"fuel": 20000000000, "memory_mib": 128, "deadline_ms": 60000}
+  }
+}

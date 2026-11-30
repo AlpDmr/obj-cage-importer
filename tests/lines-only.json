@@ -1,0 +1,6 @@
+{
+  "entry": "open",
+  "description": "A file with no faces is refused with a reason.",
+  "file": "lines-only.obj",
+  "expect": {"error": "unsupported", "message": "has no cage a Form can use"}
+}

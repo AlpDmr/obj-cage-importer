@@ -1,0 +1,10 @@
+{
+  "entry": "open",
+  "description": "An object whose faces disagree about which way is out is left out and reported; the rest opens.",
+  "file": "one-left-out.obj",
+  "params": {"up": "z"},
+  "expect": {
+    "reply": {"bodies": 1, "loss_report": {"summary": "Opened 1 of 2 cages as Forms; 1 left out", "items": [{"severity": "dropped", "subject": "Flipped", "code": "invalid-cage"}]}},
+    "model": {"body_count": 1}
+  }
+}

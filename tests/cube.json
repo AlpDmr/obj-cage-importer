@@ -1,0 +1,10 @@
+{
+  "entry": "open",
+  "description": "A Y-up box in centimetres opens as one Form standing along Z; its texture coordinates, normals and materials are reported as left out.",
+  "file": "cube.obj",
+  "params": {"units": "cm", "up": "y"},
+  "expect": {
+    "reply": {"bodies": 1, "loss_report": {"summary": "Opened 1 cage as a Form", "items": [{"code": "attributes"}]}},
+    "model": {"body_count": 1}
+  }
+}

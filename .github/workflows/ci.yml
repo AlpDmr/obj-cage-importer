@@ -1,0 +1,108 @@
+# Builds, checks and tests the plugin on every push and pull request. A pushed tag such as v0.2.0
+# also publishes a GitHub release with dist/<id>.zip, which SolidCraft offers as an update to
+# everyone who installed the plugin (plugin.json's "updates").
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The SolidCraft release whose solidcraft-cli checks and tests the plugin.
+  SOLIDCRAFT_VERSION: "0.52.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # rustup reads rust-toolchain.toml and installs the toolchain and the WebAssembly target.
+      - run: rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools@1.263.0
+
+      # The OBJ reader and the cage checks, on the build machine.
+      - name: Unit tests
+        run: cargo test
+
+      - name: Build
+        run: scripts/build.sh
+
+      - name: Cache solidcraft-cli
+        id: cli
+        uses: actions/cache@v4
+        with:
+          path: solidcraft-cli
+          key: solidcraft-cli-${{ env.SOLIDCRAFT_VERSION }}-linux-x86_64
+
+      - name: Get solidcraft-cli
+        if: steps.cli.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="solidcraft-cli-$SOLIDCRAFT_VERSION-linux-x86_64"
+          gh release download "v$SOLIDCRAFT_VERSION" --repo tangency-labs/solidcraft --pattern "$name.tar.gz"
+          tar -xzf "$name.tar.gz" --strip-components=1 "$name/solidcraft-cli"
+          rm "$name.tar.gz"
+
+      - name: Check
+        run: ./solidcraft-cli plugin check "dist/$PLUGIN_ID"
+
+      # Runs every case in tests/. An entry without a case runs with its defaults; one whose
+      # defaults are not enough fails the run.
+      - name: Test
+        run: ./solidcraft-cli plugin test "dist/$PLUGIN_ID" --require-cases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/${{ env.PLUGIN_ID }}.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: dist
+
+      # SolidCraft offers a release as an update only when its tag is the plugin's version and it
+      # comes from the repository plugin.json names, so a mismatch stops here instead.
+      - name: Check the tag and plugin.json agree
+        run: |
+          id=$(jq -r .id plugin.json)
+          version=$(jq -r .version plugin.json)
+          repo=$(jq -r '.updates.github // empty' plugin.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but plugin.json's version is $version: tag v$version instead."
+            exit 1
+          fi
+          if [ "$repo" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::plugin.json's updates.github is '$repo'; set it to $GITHUB_REPOSITORY so SolidCraft finds this release."
+            exit 1
+          fi
+          if [ ! -f "dist/$id.zip" ]; then
+            echo "::error::dist/$id.zip was not built."
+            exit 1
+          fi
+          echo "PLUGIN_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "dist/$PLUGIN_ID.zip" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

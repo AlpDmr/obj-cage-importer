@@ -1,0 +1,10 @@
+{
+  "entry": "open",
+  "description": "A 2 m box fits: its fit tolerance grows with its size, where the 0.01 mm default can't be met.",
+  "file": "metres-cube.obj",
+  "params": {"units": "m", "up": "y"},
+  "expect": {
+    "reply": {"bodies": 1, "loss_report": {"summary": "Opened 1 cage as a Form", "items": [], "details": {"objects": [{"status": "opened", "tolerance": "0.4 mm"}]}}},
+    "model": {"body_count": 1}
+  }
+}

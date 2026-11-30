@@ -1,0 +1,10 @@
+{
+  "entry": "open",
+  "description": "Two objects open as two Forms, one of quads and one with triangles.",
+  "file": "two-cages.obj",
+  "params": {"units": "mm", "up": "z"},
+  "expect": {
+    "reply": {"bodies": 2, "loss_report": {"summary": "Opened 2 cages as Forms"}},
+    "model": {"body_count": 2}
+  }
+}

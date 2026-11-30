@@ -1,0 +1,5 @@
+# A polyline: no faces to make a cage of.
+v 0 0 0
+v 10 0 0
+v 10 10 0
+l 1 2 3
