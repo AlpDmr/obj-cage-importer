@@ -43,7 +43,11 @@ pub struct Parsed {
 fn vertex_index(token: &str, len: usize) -> Option<usize> {
     let value: i64 = token.split('/').next()?.parse().ok()?;
     let len = i64::try_from(len).ok()?;
-    let index = if value < 0 { len.checked_add(value)? } else { value.checked_sub(1)? };
+    let index = if value < 0 {
+        len.checked_add(value)?
+    } else {
+        value.checked_sub(1)?
+    };
     (0..len).contains(&index).then_some(index as usize)
 }
 
@@ -87,7 +91,9 @@ pub fn parse(text: &str, default_name: &str) -> Result<Parsed, String> {
         let line = std::mem::take(&mut pending);
         let number = pending_start;
         let mut tokens = line.split_whitespace();
-        let Some(keyword) = tokens.next() else { continue };
+        let Some(keyword) = tokens.next() else {
+            continue;
+        };
         match keyword {
             "v" => {
                 if out.vertices.len() >= MAX_VERTICES {
@@ -116,18 +122,40 @@ pub fn parse(text: &str, default_name: &str) -> Result<Parsed, String> {
                     return Err(format!("the file has more than {MAX_FACES} faces"));
                 }
                 let tokens: Vec<&str> = tokens.collect();
-                let corners: Option<Vec<usize>> = tokens.iter().map(|t| vertex_index(t, out.vertices.len())).collect();
+                let corners: Option<Vec<usize>> = tokens
+                    .iter()
+                    .map(|t| vertex_index(t, out.vertices.len()))
+                    .collect();
                 let (corners, broken) = match corners {
                     Some(c) if c.len() >= 3 => (c, None),
-                    Some(c) => (c, Some(format!("the face on line {number} has fewer than 3 corners"))),
-                    None => (Vec::new(), Some(format!("the face on line {number} names a vertex the file does not have"))),
+                    Some(c) => (
+                        c,
+                        Some(format!(
+                            "the face on line {number} has fewer than 3 corners"
+                        )),
+                    ),
+                    None => (
+                        Vec::new(),
+                        Some(format!(
+                            "the face on line {number} names a vertex the file does not have"
+                        )),
+                    ),
                 };
-                faces.push((object, group, Face { corners, line: number }, broken));
+                faces.push((
+                    object,
+                    group,
+                    Face {
+                        corners,
+                        line: number,
+                    },
+                    broken,
+                ));
             }
             "l" | "p" | "curv" | "curv2" | "surf" => out.other_elements += 1,
             // Smoothing groups, attributes and other statements a cage does not need.
-            "s" | "vp" | "cstype" | "deg" | "bmat" | "step" | "parm" | "trim" | "hole" | "scrv" | "sp" | "end" | "con" | "mg"
-            | "bevel" | "c_interp" | "d_interp" | "lod" | "maplib" | "usemap" | "shadow_obj" | "trace_obj" | "ctech" | "stech" => {}
+            "s" | "vp" | "cstype" | "deg" | "bmat" | "step" | "parm" | "trim" | "hole" | "scrv"
+            | "sp" | "end" | "con" | "mg" | "bevel" | "c_interp" | "d_interp" | "lod"
+            | "maplib" | "usemap" | "shadow_obj" | "trace_obj" | "ctech" | "stech" => {}
             _ => bad(&mut out, number),
         }
     }
@@ -140,7 +168,11 @@ pub fn parse(text: &str, default_name: &str) -> Result<Parsed, String> {
         let slot = if has_o { o } else { g };
         let entry = objects.entry(slot).or_insert_with(|| {
             order.push(slot);
-            Object { name: names[slot].clone(), faces: Vec::new(), broken: None }
+            Object {
+                name: names[slot].clone(),
+                faces: Vec::new(),
+                broken: None,
+            }
         });
         if entry.broken.is_none() {
             entry.broken = broken;
@@ -148,9 +180,15 @@ pub fn parse(text: &str, default_name: &str) -> Result<Parsed, String> {
         entry.faces.push(face);
     }
     if order.len() > MAX_OBJECTS {
-        return Err(format!("the file has {} objects; this importer opens at most {MAX_OBJECTS}", order.len()));
+        return Err(format!(
+            "the file has {} objects; this importer opens at most {MAX_OBJECTS}",
+            order.len()
+        ));
     }
-    out.objects = order.into_iter().filter_map(|slot| objects.remove(&slot)).collect();
+    out.objects = order
+        .into_iter()
+        .filter_map(|slot| objects.remove(&slot))
+        .collect();
     Ok(out)
 }
 
@@ -171,8 +209,18 @@ mod tests {
     #[test]
     fn groups_by_o_when_present_else_by_g() {
         let base = "v 0 0 0\nv 1 0 0\nv 1 1 0\n";
-        let by_g = parse(&format!("{base}g A\nf 1 2 3\ng B\nf 1 2 3\ng A\nf 3 2 1\n"), "file").unwrap();
-        assert_eq!(by_g.objects.iter().map(|o| (o.name.as_str(), o.faces.len())).collect::<Vec<_>>(), [("A", 2), ("B", 1)]);
+        let by_g = parse(
+            &format!("{base}g A\nf 1 2 3\ng B\nf 1 2 3\ng A\nf 3 2 1\n"),
+            "file",
+        )
+        .unwrap();
+        assert_eq!(
+            by_g.objects
+                .iter()
+                .map(|o| (o.name.as_str(), o.faces.len()))
+                .collect::<Vec<_>>(),
+            [("A", 2), ("B", 1)]
+        );
         let by_o = parse(&format!("{base}o X\ng A\nf 1 2 3\ng B\nf 1 2 3\n"), "file").unwrap();
         assert_eq!(by_o.objects.len(), 1);
         assert_eq!(by_o.objects[0].name, "X");
@@ -183,8 +231,20 @@ mod tests {
     #[test]
     fn marks_broken_faces() {
         let parsed = parse("v 0 0 0\nv 1 0 0\nf 1 2 7\n", "file").unwrap();
-        assert!(parsed.objects[0].broken.as_deref().unwrap().contains("line 3"));
+        assert!(
+            parsed.objects[0]
+                .broken
+                .as_deref()
+                .unwrap()
+                .contains("line 3")
+        );
         let parsed = parse("v 0 0 0\nv 1 0 0\nf 1 2\n", "file").unwrap();
-        assert!(parsed.objects[0].broken.as_deref().unwrap().contains("fewer than 3"));
+        assert!(
+            parsed.objects[0]
+                .broken
+                .as_deref()
+                .unwrap()
+                .contains("fewer than 3")
+        );
     }
 }

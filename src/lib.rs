@@ -26,7 +26,11 @@ const RELATIVE_TOLERANCE: f64 = 2e-4;
 struct Importer;
 
 impl Guest for Importer {
-    fn import_file(_entry: String, file: source::FileInfo, options: String) -> Result<String, PluginError> {
+    fn import_file(
+        _entry: String,
+        file: source::FileInfo,
+        options: String,
+    ) -> Result<String, PluginError> {
         let options = Options::read(&options)?;
         if file.size > MAX_FILE_BYTES {
             return Err(PluginError::Unsupported(format!(
@@ -44,9 +48,13 @@ impl Guest for Importer {
             bytes.extend_from_slice(&chunk);
         }
         let text = String::from_utf8_lossy(&bytes);
-        let stem = file.name.rsplit_once('.').map_or(file.name.as_str(), |(stem, _)| stem);
+        let stem = file
+            .name
+            .rsplit_once('.')
+            .map_or(file.name.as_str(), |(stem, _)| stem);
         let stem = if stem.is_empty() { "Cage" } else { stem };
-        let (made, mut report) = convert(&text, &file.name, stem, &options).map_err(PluginError::Unsupported)?;
+        let (made, mut report) =
+            convert(&text, &file.name, stem, &options).map_err(PluginError::Unsupported)?;
         let made = made.to_string();
         check_fit(&made, &mut report);
         for chunk in made.as_bytes().chunks(1 << 20) {
@@ -67,8 +75,15 @@ struct Options {
 
 impl Options {
     fn read(json: &str) -> Result<Self, PluginError> {
-        let value: Value = serde_json::from_str(if json.trim().is_empty() { "{}" } else { json }).map_err(|e| invalid("options", e))?;
-        let text = |key: &str, default: &str| value.get(key).and_then(Value::as_str).unwrap_or(default).to_string();
+        let value: Value = serde_json::from_str(if json.trim().is_empty() { "{}" } else { json })
+            .map_err(|e| invalid("options", e))?;
+        let text = |key: &str, default: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or(default)
+                .to_string()
+        };
         let units = text("units", "mm");
         let scale = match units.as_str() {
             "mm" => 1.0,
@@ -76,7 +91,12 @@ impl Options {
             "m" => 1000.0,
             "in" => 25.4,
             "ft" => 304.8,
-            other => return Err(invalid("units", format!("`{other}` is not one of mm, cm, m, in, ft"))),
+            other => {
+                return Err(invalid(
+                    "units",
+                    format!("`{other}` is not one of mm, cm, m, in, ft"),
+                ));
+            }
         };
         let y_up = match text("up", "y").as_str() {
             "y" => true,
@@ -89,7 +109,11 @@ impl Options {
     /// A point of the file in SolidCraft's frame: millimetres, Z up.
     fn place(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
         let s = self.scale;
-        if self.y_up { [x * s, -z * s, y * s] } else { [x * s, y * s, z * s] }
+        if self.y_up {
+            [x * s, -z * s, y * s]
+        } else {
+            [x * s, y * s, z * s]
+        }
     }
 }
 
@@ -106,17 +130,29 @@ fn check_fit(made: &str, report: &mut Value) {
     })();
     evaluate::reset();
     let timeline = match checked {
-        Ok(reply) if reply.get("error").is_none() => reply["timeline"].as_array().cloned().unwrap_or_default(),
-        Ok(reply) => return unchecked(report, reply["error"].as_str().unwrap_or("no reason given")),
+        Ok(reply) if reply.get("error").is_none() => {
+            reply["timeline"].as_array().cloned().unwrap_or_default()
+        }
+        Ok(reply) => {
+            return unchecked(report, reply["error"].as_str().unwrap_or("no reason given"));
+        }
         Err(error) => return unchecked(report, &error),
     };
     for feature in timeline {
-        let Some(error) = feature["error"].as_str() else { continue };
+        let Some(error) = feature["error"].as_str() else {
+            continue;
+        };
         let name = feature["name"].as_str().unwrap_or_default();
-        push(report, json!({"severity": "degraded", "title": "Forms that could not be fitted", "subject": name,
+        push(
+            report,
+            json!({"severity": "degraded", "title": "Forms that could not be fitted", "subject": name,
             "message": format!("SolidCraft could not turn {name} into a CAD body: {error}. The Form keeps its cage;                 edit it, or simplify the cage, to fit it."),
-            "code": "not-fitted"}));
-        if let Some(object) = report["details"]["objects"].as_array_mut().and_then(|o| o.iter_mut().find(|o| o["name"] == name)) {
+            "code": "not-fitted"}),
+        );
+        if let Some(object) = report["details"]["objects"]
+            .as_array_mut()
+            .and_then(|o| o.iter_mut().find(|o| o["name"] == name))
+        {
             object["status"] = json!("opened, not fitted");
             object["reason"] = json!(error);
         }
@@ -130,9 +166,12 @@ fn push(report: &mut Value, item: Value) {
 }
 
 fn unchecked(report: &mut Value, why: &str) {
-    push(report, json!({"severity": "info", "title": "Forms not checked", "subject": "",
+    push(
+        report,
+        json!({"severity": "info", "title": "Forms not checked", "subject": "",
         "message": format!("The Forms could not be checked before opening ({why}); any that can't be fitted show an error on the timeline."),
-        "code": "not-checked"}));
+        "code": "not-checked"}),
+    );
 }
 
 /// The fit tolerance for a Form whose largest side is `size` mm, rounded up to two digits.
@@ -142,7 +181,11 @@ fn tolerance(size: f64) -> String {
     let step = 10f64.powi(-digits);
     let t = ((t / step).ceil() * step).min(MAX_TOLERANCE_MM);
     let text = format!("{t:.*}", digits as usize);
-    let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &text };
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
     format!("{text} mm")
 }
 
@@ -156,7 +199,12 @@ fn bounded(text: &str, max: usize) -> &str {
 }
 
 /// The design and the loss report for an OBJ file's text.
-fn convert(text: &str, file_name: &str, stem: &str, options: &Options) -> Result<(Value, Value), String> {
+fn convert(
+    text: &str,
+    file_name: &str,
+    stem: &str,
+    options: &Options,
+) -> Result<(Value, Value), String> {
     let parsed = obj::parse(text, bounded(stem, 256))?;
     let mut features = Vec::new();
     let mut bodies = Vec::new();
@@ -262,20 +310,31 @@ fn definition(cage: &cage::Cage, file: &str, object: &str) -> (Value, f64) {
     }
     let center: [f64; 3] = std::array::from_fn(|k| (min[k] + max[k]) * 0.5);
     let size: [f64; 3] = std::array::from_fn(|k| (max[k] - min[k]).clamp(0.1, 10_000.0));
-    let points: Vec<[f64; 3]> = cage.points.iter().map(|p| std::array::from_fn(|k| p[k] - center[k])).collect();
+    let points: Vec<[f64; 3]> = cage
+        .points
+        .iter()
+        .map(|p| std::array::from_fn(|k| p[k] - center[k]))
+        .collect();
     let mut definition = json!({
         "imported": {"file": file, "object": object},
         "cage": {"points": points, "faces": cage.faces},
         "parameters": {"kind": "box", "dimensions": size, "segments": [1, 1, 1], "radii": [20.0, 7.0], "path": []}
     });
     if center.iter().any(|c| *c != 0.0) {
-        definition["placement"] = json!({"origin": center, "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]});
+        definition["placement"] =
+            json!({"origin": center, "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]});
     }
-    (definition, (0..3).map(|k| max[k] - min[k]).fold(0.0, f64::max))
+    (
+        definition,
+        (0..3).map(|k| max[k] - min[k]).fold(0.0, f64::max),
+    )
 }
 
 fn invalid(field: &str, reason: impl ToString) -> PluginError {
-    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.to_string() })
+    PluginError::InvalidInput(FieldFailure {
+        field: field.into(),
+        reason: reason.to_string(),
+    })
 }
 
 export!(Importer);
@@ -293,14 +352,21 @@ mod tests {
         // The same box 5 units along X, as a second object.
         let shifted = "o Other\nv 4 -1 -1\nv 6 -1 -1\nv 6 1 -1\nv 4 1 -1\nv 4 -1 1\nv 6 -1 1\nv 6 1 1\nv 4 1 1\n\
             f -8 -5 -6 -7\nf -4 -3 -2 -1\nf -8 -7 -3 -4\nf -7 -6 -2 -3\nf -6 -5 -1 -2\nf -5 -8 -4 -1\n";
-        let (design, report) = convert(&format!("{CUBE}{shifted}"), "two.obj", "two", &options).unwrap();
+        let (design, report) =
+            convert(&format!("{CUBE}{shifted}"), "two.obj", "two", &options).unwrap();
         let features = design["features"].as_array().unwrap();
         assert_eq!(features.len(), 2);
         assert_eq!(features[1]["name"], "Other");
         assert_eq!(features[1]["body_names"], json!(["Body2"]));
         assert_eq!(features[1]["param_names"], json!(["d2"]));
-        assert_eq!(features[1]["definition"]["placement"]["origin"], json!([50.0, 0.0, 0.0]));
-        assert_eq!(features[0]["definition"]["parameters"]["dimensions"], json!([20.0, 20.0, 20.0]));
+        assert_eq!(
+            features[1]["definition"]["placement"]["origin"],
+            json!([50.0, 0.0, 0.0])
+        );
+        assert_eq!(
+            features[0]["definition"]["parameters"]["dimensions"],
+            json!([20.0, 20.0, 20.0])
+        );
         assert!(features[0]["definition"].get("placement").is_none());
         assert_eq!(design["next_id"], 3);
         assert_eq!(report["summary"], "Opened 2 cages as Forms");
@@ -319,20 +385,34 @@ mod tests {
         let options = Options::read(r#"{"up": "y"}"#).unwrap();
         assert_eq!(options.place([1.0, 2.0, 3.0]), [1.0, -3.0, 2.0]);
         let options = Options::read(r#"{"up": "z", "units": "in"}"#).unwrap();
-        assert_eq!(options.place([1.0, 2.0, 3.0]), [25.4, 50.8, 76.19999999999999]);
+        assert_eq!(
+            options.place([1.0, 2.0, 3.0]),
+            [25.4, 50.8, 76.19999999999999]
+        );
     }
 
     #[test]
     fn reports_objects_left_out_and_fails_when_none_is_left() {
         let options = Options::read("{}").unwrap();
         let broken = "o Bad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\nf 1 2 3\n";
-        let (design, report) = convert(&format!("{CUBE}{}", broken.replace("f 1 2 3", "f 9 10 11")), "x.obj", "x", &options).unwrap();
+        let (design, report) = convert(
+            &format!("{CUBE}{}", broken.replace("f 1 2 3", "f 9 10 11")),
+            "x.obj",
+            "x",
+            &options,
+        )
+        .unwrap();
         assert_eq!(design["features"].as_array().unwrap().len(), 1);
-        assert_eq!(report["summary"], "Opened 1 of 2 cages as Forms; 1 left out");
+        assert_eq!(
+            report["summary"],
+            "Opened 1 of 2 cages as Forms; 1 left out"
+        );
         assert_eq!(report["items"][0]["severity"], "dropped");
         let e = convert(broken, "bad.obj", "bad", &options).err().unwrap();
         assert!(e.contains("same vertices"), "{e}");
-        let e = convert("v 0 0 0\n", "empty.obj", "empty", &options).err().unwrap();
+        let e = convert("v 0 0 0\n", "empty.obj", "empty", &options)
+            .err()
+            .unwrap();
         assert!(e.contains("no faces"), "{e}");
     }
 }

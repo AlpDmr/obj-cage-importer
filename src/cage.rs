@@ -29,13 +29,23 @@ pub struct Shape {
 /// The cage of `faces`: only the vertices they use, renumbered in order of use and moved by
 /// `place`. Every message names vertices by their number in the file (1-based) and faces by
 /// their line.
-pub fn build(vertices: &[[f64; 3]], faces: &[Face], place: impl Fn([f64; 3]) -> [f64; 3]) -> Result<(Cage, Shape), String> {
+pub fn build(
+    vertices: &[[f64; 3]],
+    faces: &[Face],
+    place: impl Fn([f64; 3]) -> [f64; 3],
+) -> Result<(Cage, Shape), String> {
     if faces.len() > MAX_FACES {
-        return Err(format!("it has {} faces; a Form holds at most {MAX_FACES}", faces.len()));
+        return Err(format!(
+            "it has {} faces; a Form holds at most {MAX_FACES}",
+            faces.len()
+        ));
     }
     let mut renumber: BTreeMap<usize, usize> = BTreeMap::new();
     let mut original: Vec<usize> = Vec::new();
-    let mut cage = Cage { points: Vec::new(), faces: Vec::with_capacity(faces.len()) };
+    let mut cage = Cage {
+        points: Vec::new(),
+        faces: Vec::with_capacity(faces.len()),
+    };
     for face in faces {
         let mut corners = Vec::with_capacity(face.corners.len());
         for &v in &face.corners {
@@ -49,7 +59,10 @@ pub fn build(vertices: &[[f64; 3]], faces: &[Face], place: impl Fn([f64; 3]) -> 
         cage.faces.push(corners);
     }
     if original.len() > MAX_POINTS {
-        return Err(format!("it has {} points; a Form holds at most {MAX_POINTS}", original.len()));
+        return Err(format!(
+            "it has {} points; a Form holds at most {MAX_POINTS}",
+            original.len()
+        ));
     }
     for &v in &original {
         let p = vertices[v];
@@ -85,7 +98,10 @@ fn check(cage: &Cage, faces: &[Face], original: &[usize]) -> Result<Shape, Strin
     for (fi, face) in cage.faces.iter().enumerate() {
         let line = faces[fi].line;
         if face.len() > MAX_FACE_CORNERS {
-            return Err(format!("the face on line {line} has {} corners; a Form face has at most {MAX_FACE_CORNERS}", face.len()));
+            return Err(format!(
+                "the face on line {line} has {} corners; a Form face has at most {MAX_FACE_CORNERS}",
+                face.len()
+            ));
         }
         match face.len() {
             3 => shape.triangles += 1,
@@ -98,13 +114,19 @@ fn check(cage: &Cage, faces: &[Face], original: &[usize]) -> Result<Shape, Strin
             return Err(format!("the face on line {line} uses one vertex twice"));
         }
         if let Some(&other) = seen.get(&sorted) {
-            return Err(format!("the faces on lines {} and {line} have the same vertices", faces[other].line));
+            return Err(format!(
+                "the faces on lines {} and {line} have the same vertices",
+                faces[other].line
+            ));
         }
         seen.insert(sorted, fi);
         for &v in face {
             incident[v].push(fi);
             if incident[v].len() > MAX_VALENCE {
-                return Err(format!("vertex {} is a corner of more than {MAX_VALENCE} faces", vertex(v)));
+                return Err(format!(
+                    "vertex {} is a corner of more than {MAX_VALENCE} faces",
+                    vertex(v)
+                ));
             }
         }
         for k in 0..face.len() {
@@ -131,7 +153,13 @@ fn check(cage: &Cage, faces: &[Face], original: &[usize]) -> Result<Shape, Strin
                     edge.faces.push(fi);
                 }
                 None => {
-                    edges.insert(key, Edge { faces: vec![fi], forward: a < b });
+                    edges.insert(
+                        key,
+                        Edge {
+                            faces: vec![fi],
+                            forward: a < b,
+                        },
+                    );
                 }
             }
         }
@@ -146,9 +174,15 @@ fn check(cage: &Cage, faces: &[Face], original: &[usize]) -> Result<Shape, Strin
         }
     }
     for (v, faces_here) in incident.iter().enumerate() {
-        let open = around[v].iter().filter(|key| edges[key].faces.len() == 1).count();
+        let open = around[v]
+            .iter()
+            .filter(|key| edges[key].faces.len() == 1)
+            .count();
         if !matches!(open, 0 | 2) {
-            return Err(format!("vertex {} is where {open} open edges meet: split it so each piece is a separate fan", vertex(v)));
+            return Err(format!(
+                "vertex {} is where {open} open edges meet: split it so each piece is a separate fan",
+                vertex(v)
+            ));
         }
         let mut reached = BTreeSet::new();
         let mut pending = vec![faces_here[0]];
@@ -164,7 +198,10 @@ fn check(cage: &Cage, faces: &[Face], original: &[usize]) -> Result<Shape, Strin
             }
         }
         if reached.len() != faces_here.len() {
-            return Err(format!("vertex {} joins faces that share no edge around it: split it so each piece is a separate fan", vertex(v)));
+            return Err(format!(
+                "vertex {} joins faces that share no edge around it: split it so each piece is a separate fan",
+                vertex(v)
+            ));
         }
     }
     Ok(shape)
@@ -175,17 +212,50 @@ mod tests {
     use super::*;
 
     fn faces(list: &[&[usize]]) -> Vec<Face> {
-        list.iter().enumerate().map(|(i, c)| Face { corners: c.to_vec(), line: i + 10 }).collect()
+        list.iter()
+            .enumerate()
+            .map(|(i, c)| Face {
+                corners: c.to_vec(),
+                line: i + 10,
+            })
+            .collect()
     }
-    const CUBE: [[f64; 3]; 8] = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.], [0., 0., 1.], [1., 0., 1.], [1., 1., 1.], [0., 1., 1.]];
-    const CUBE_FACES: [&[usize]; 6] = [&[0, 3, 2, 1], &[4, 5, 6, 7], &[0, 1, 5, 4], &[1, 2, 6, 5], &[2, 3, 7, 6], &[3, 0, 4, 7]];
+    const CUBE: [[f64; 3]; 8] = [
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [1., 1., 0.],
+        [0., 1., 0.],
+        [0., 0., 1.],
+        [1., 0., 1.],
+        [1., 1., 1.],
+        [0., 1., 1.],
+    ];
+    const CUBE_FACES: [&[usize]; 6] = [
+        &[0, 3, 2, 1],
+        &[4, 5, 6, 7],
+        &[0, 1, 5, 4],
+        &[1, 2, 6, 5],
+        &[2, 3, 7, 6],
+        &[3, 0, 4, 7],
+    ];
 
     #[test]
     fn accepts_a_closed_cube_and_an_open_square() {
         let (cage, shape) = build(&CUBE, &faces(&CUBE_FACES), |p| p).unwrap();
-        assert_eq!((cage.points.len(), cage.faces.len(), shape.quads, shape.open_edges), (8, 6, 6, 0));
+        assert_eq!(
+            (
+                cage.points.len(),
+                cage.faces.len(),
+                shape.quads,
+                shape.open_edges
+            ),
+            (8, 6, 6, 0)
+        );
         let (cage, shape) = build(&CUBE, &faces(&[&[4, 5, 6, 7]]), |p| p).unwrap();
-        assert_eq!((cage.points.len(), cage.faces, shape.open_edges), (4, vec![vec![0, 1, 2, 3]], 4));
+        assert_eq!(
+            (cage.points.len(), cage.faces, shape.open_edges),
+            (4, vec![vec![0, 1, 2, 3]], 4)
+        );
     }
 
     #[test]
@@ -193,19 +263,39 @@ mod tests {
         let mut flipped = CUBE_FACES;
         flipped[1] = &[7, 6, 5, 4];
         let e = build(&CUBE, &faces(&flipped), |p| p).err().unwrap();
-        assert!(e.contains("opposite ways") && e.contains("lines 11 and 12"), "{e}");
+        assert!(
+            e.contains("opposite ways") && e.contains("lines 11 and 12"),
+            "{e}"
+        );
         let fin: Vec<&[usize]> = vec![&[0, 1, 5, 4], &[1, 0, 3, 2], &[0, 1, 6, 7]];
         let e = build(&CUBE, &faces(&fin), |p| p).err().unwrap();
-        assert!(e.contains("more than two faces") && e.contains("vertices 1 and 2"), "{e}");
+        assert!(
+            e.contains("more than two faces") && e.contains("vertices 1 and 2"),
+            "{e}"
+        );
     }
 
     #[test]
     fn refuses_bow_ties_and_far_points() {
         // Two squares sharing only vertex 3 (index 2).
-        let pts = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.], [2., 1., 0.], [2., 2., 0.], [1., 2., 0.]];
-        let e = build(&pts, &faces(&[&[0, 1, 2, 3], &[2, 4, 5, 6]]), |p| p).err().unwrap();
+        let pts = [
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [1., 1., 0.],
+            [0., 1., 0.],
+            [2., 1., 0.],
+            [2., 2., 0.],
+            [1., 2., 0.],
+        ];
+        let e = build(&pts, &faces(&[&[0, 1, 2, 3], &[2, 4, 5, 6]]), |p| p)
+            .err()
+            .unwrap();
         assert!(e.contains("vertex 3"), "{e}");
-        let e = build(&CUBE, &faces(&CUBE_FACES), |p| [p[0] * 200_000., p[1], p[2]]).err().unwrap();
+        let e = build(&CUBE, &faces(&CUBE_FACES), |p| {
+            [p[0] * 200_000., p[1], p[2]]
+        })
+        .err()
+        .unwrap();
         assert!(e.contains("smaller units"), "{e}");
     }
 }
