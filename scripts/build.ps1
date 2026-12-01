@@ -17,6 +17,21 @@ Copy-Item plugin.json $package
 Copy-Item -Recurse tests $package
 # Files plugin.json refers to, such as icons, go in assets\ and ship in the zip.
 if (Test-Path assets) { Copy-Item -Recurse assets $package }
-Get-ChildItem $package -Exclude tests | Compress-Archive -DestinationPath "$package.zip"
+
+# The zip's paths use `/`, which SolidCraft requires. Compress-Archive in Windows PowerShell 5.1
+# writes `\` for files in folders, such as assets\icon.svg, so the zip is written here instead.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$root = (Resolve-Path $package).Path
+$zip = [System.IO.Compression.ZipFile]::Open((Join-Path (Resolve-Path dist).Path "$id.zip"), 'Create')
+try {
+    Get-ChildItem $root -Recurse -File | ForEach-Object {
+        $name = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+        if (-not $name.StartsWith('tests/')) {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $name, 'Optimal')
+        }
+    }
+} finally {
+    $zip.Dispose()
+}
 
 Write-Output "Built $package\ and $package.zip"
