@@ -250,9 +250,10 @@ fn convert(
             "tolerance": fit, "quads": shape.quads, "triangles": shape.triangles, "other_faces": shape.ngons, "open_edges": shape.open_edges,
             "turned_faces": shape.turned}));
         if shape.turned > 0 {
-            let faces = if shape.turned == 1 { "1 face".to_string() } else { format!("{} faces", shape.turned) };
+            let (faces, verb, whose) =
+                if shape.turned == 1 { ("1 face".to_string(), "was", "its") } else { (format!("{} faces", shape.turned), "were", "their") };
             items.push(json!({"severity": "info", "title": "Faces turned to face out", "subject": name,
-                "message": format!("{faces} of {name} were turned so that they agree with their neighbours and the cage faces out."),
+                "message": format!("{faces} of {name} {verb} turned to agree with {whose} neighbours and face out of the cage."),
                 "code": "turned-faces"}));
         }
     }
