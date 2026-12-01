@@ -16,10 +16,11 @@ use serde_json::{Value, json};
 const MAX_FILE_BYTES: u64 = 64 << 20;
 /// The design file version the Form features are written in (SolidCraft 0.52.0).
 const FORMAT: &str = "solidcraft/75";
-/// How closely the fitted CAD surface follows the subdivision surface: SolidCraft's Finish Form
-/// default, 0.01 mm, for a small Form, and a fixed share of a larger one's size, up to the 1 mm
-/// SolidCraft allows. A fixed 0.01 mm can't be met by a Form a few hundred millimetres across.
-const MIN_TOLERANCE_MM: f64 = 0.01;
+/// How closely the fitted CAD surface follows the subdivision surface: the app's default for new
+/// Forms, 0.05 mm, for a small Form, and a fixed share of a larger one's size, up to the 1 mm
+/// SolidCraft allows. The 0.01 mm scripts default to can't be met by a 50 mm sphere, and no fixed
+/// tolerance by a large enough Form (tangency-labs/solidcraft#24953).
+const MIN_TOLERANCE_MM: f64 = 0.05;
 const MAX_TOLERANCE_MM: f64 = 1.0;
 const RELATIVE_TOLERANCE: f64 = 2e-4;
 
@@ -246,7 +247,14 @@ fn convert(
         }));
         bodies.push(body);
         details.push(json!({"name": name, "status": "opened", "points": cage.points.len(), "faces": cage.faces.len(),
-            "tolerance": fit, "quads": shape.quads, "triangles": shape.triangles, "other_faces": shape.ngons, "open_edges": shape.open_edges}));
+            "tolerance": fit, "quads": shape.quads, "triangles": shape.triangles, "other_faces": shape.ngons, "open_edges": shape.open_edges,
+            "turned_faces": shape.turned}));
+        if shape.turned > 0 {
+            let faces = if shape.turned == 1 { "1 face".to_string() } else { format!("{} faces", shape.turned) };
+            items.push(json!({"severity": "info", "title": "Faces turned to face out", "subject": name,
+                "message": format!("{faces} of {name} were turned so that they agree with their neighbours and the cage faces out."),
+                "code": "turned-faces"}));
+        }
     }
     if features.is_empty() {
         let why = match items.first() {
@@ -374,7 +382,7 @@ mod tests {
 
     #[test]
     fn scales_the_fit_tolerance_with_the_size() {
-        assert_eq!(tolerance(20.0), "0.01 mm");
+        assert_eq!(tolerance(20.0), "0.05 mm");
         assert_eq!(tolerance(777.0), "0.16 mm");
         assert_eq!(tolerance(2000.0), "0.4 mm");
         assert_eq!(tolerance(1e6), "1 mm");

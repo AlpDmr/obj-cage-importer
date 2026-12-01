@@ -1,0 +1,12 @@
+{
+  "entry": "open",
+  "description": "A face turned the wrong way, and a box whose faces all face in, are turned to face out and reported.",
+  "file": "turned-faces.obj",
+  "params": {"up": "z"},
+  "expect": {
+    "reply": {"bodies": 2, "loss_report": {"summary": "Opened 2 cages as Forms",
+      "items": [{"code": "turned-faces", "subject": "Pyramid"}, {"code": "turned-faces", "subject": "InsideOut"}],
+      "details": {"objects": [{"turned_faces": 1}, {"turned_faces": 6}]}}},
+    "model": {"body_count": 2}
+  }
+}

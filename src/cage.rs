@@ -24,6 +24,8 @@ pub struct Shape {
     pub triangles: usize,
     pub ngons: usize,
     pub open_edges: usize,
+    /// Faces whose corner order was reversed to agree with their neighbours or to face out.
+    pub turned: usize,
 }
 
 /// The cage of `faces`: only the vertices they use, renumbered in order of use and moved by
@@ -79,8 +81,98 @@ pub fn build(
         }
         cage.points.push(q);
     }
-    let shape = check(&cage, faces, &original)?;
+    let turned = orient(&mut cage, faces)?;
+    let mut shape = check(&cage, faces, &original)?;
+    shape.turned = turned;
     Ok((cage, shape))
+}
+
+/// Turns faces so that each one agrees with its neighbours across every shared edge, and each
+/// closed piece faces out. Of an open piece, the way most of its faces already face is kept.
+/// Returns how many faces were turned. An edge of more than two faces is left for [`check`] to
+/// report; a one-sided surface, which no turning fixes, is refused here.
+fn orient(cage: &mut Cage, faces: &[Face]) -> Result<usize, String> {
+    let mut edges: BTreeMap<(usize, usize), Vec<(usize, bool)>> = BTreeMap::new();
+    for (fi, face) in cage.faces.iter().enumerate() {
+        for k in 0..face.len() {
+            let (a, b) = (face[k], face[(k + 1) % face.len()]);
+            if a != b {
+                edges
+                    .entry((a.min(b), a.max(b)))
+                    .or_default()
+                    .push((fi, a < b));
+            }
+        }
+    }
+    let mut neighbours: Vec<Vec<(usize, bool)>> = vec![Vec::new(); cage.faces.len()];
+    let mut open = vec![false; cage.faces.len()];
+    for uses in edges.values() {
+        match uses[..] {
+            // Two faces agree when they run along their edge in opposite directions; `same`
+            // says they run the same way, so one of them must turn.
+            [(f, a), (g, b)] if f != g => {
+                neighbours[f].push((g, a == b));
+                neighbours[g].push((f, a == b));
+            }
+            [(f, _)] => open[f] = true,
+            _ => {}
+        }
+    }
+    let mut flip: Vec<Option<bool>> = vec![None; cage.faces.len()];
+    let mut turned = 0;
+    for seed in 0..cage.faces.len() {
+        if flip[seed].is_some() {
+            continue;
+        }
+        flip[seed] = Some(false);
+        let mut piece = vec![seed];
+        let mut pending = vec![seed];
+        while let Some(f) = pending.pop() {
+            let mine = flip[f].unwrap_or(false);
+            for &(g, same) in &neighbours[f] {
+                let wanted = mine ^ same;
+                match flip[g] {
+                    None => {
+                        flip[g] = Some(wanted);
+                        piece.push(g);
+                        pending.push(g);
+                    }
+                    Some(have) if have != wanted => {
+                        return Err(format!(
+                            "its faces can't all face one way: it is one-sided, like a Möbius strip, around the faces on lines {} and {}",
+                            faces[f].line, faces[g].line
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        let flipped = piece.iter().filter(|&&f| flip[f] == Some(true)).count();
+        let mut invert = 2 * flipped > piece.len();
+        if !piece.iter().any(|&f| open[f]) {
+            // A closed piece faces out when its signed volume, with the turns made, is positive.
+            let mut volume = 0.0;
+            for &f in &piece {
+                let face = &cage.faces[f];
+                let p = |i: usize| cage.points[face[i]];
+                let mut part = 0.0;
+                for k in 1..face.len() - 1 {
+                    let (a, b, c) = (p(0), p(k), p(k + 1));
+                    part += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                        + a[2] * (b[0] * c[1] - b[1] * c[0]);
+                }
+                volume += if flip[f] == Some(true) { -part } else { part };
+            }
+            invert = volume < 0.0;
+        }
+        for &f in &piece {
+            if (flip[f] == Some(true)) != invert {
+                cage.faces[f].reverse();
+                turned += 1;
+            }
+        }
+    }
+    Ok(turned)
 }
 
 struct Edge {
@@ -258,21 +350,70 @@ mod tests {
         );
     }
 
+    /// Six times the signed volume a closed cage encloses.
+    fn volume(cage: &Cage) -> f64 {
+        let mut sum = 0.0;
+        for face in &cage.faces {
+            let p = |i: usize| cage.points[face[i]];
+            for k in 1..face.len() - 1 {
+                let (a, b, c) = (p(0), p(k), p(k + 1));
+                sum += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0]);
+            }
+        }
+        sum
+    }
+
+    /// The Z part of a flat face's normal, from its first three corners.
+    fn normal_z(cage: &Cage, f: usize) -> f64 {
+        let [a, b, c] = [0, 1, 2].map(|i| cage.points[cage.faces[f][i]]);
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    }
+
     #[test]
-    fn refuses_flipped_and_nonmanifold_faces_naming_the_file() {
+    fn turns_a_flipped_face_and_refuses_nonmanifold_edges() {
         let mut flipped = CUBE_FACES;
         flipped[1] = &[7, 6, 5, 4];
-        let e = build(&CUBE, &faces(&flipped), |p| p).err().unwrap();
-        assert!(
-            e.contains("opposite ways") && e.contains("lines 11 and 12"),
-            "{e}"
-        );
+        let (cage, shape) = build(&CUBE, &faces(&flipped), |p| p).unwrap();
+        assert_eq!(shape.turned, 1);
+        assert!(volume(&cage) > 0.0);
         let fin: Vec<&[usize]> = vec![&[0, 1, 5, 4], &[1, 0, 3, 2], &[0, 1, 6, 7]];
         let e = build(&CUBE, &faces(&fin), |p| p).err().unwrap();
         assert!(
             e.contains("more than two faces") && e.contains("vertices 1 and 2"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn turns_an_inside_out_cube_and_keeps_an_open_sheet_as_most_of_it_faces() {
+        let inside_out: Vec<Vec<usize>> = CUBE_FACES
+            .iter()
+            .map(|f| f.iter().rev().copied().collect())
+            .collect();
+        let inside_out: Vec<&[usize]> = inside_out.iter().map(Vec::as_slice).collect();
+        let (cage, shape) = build(&CUBE, &faces(&inside_out), |p| p).unwrap();
+        assert_eq!(shape.turned, 6);
+        assert!(volume(&cage) > 0.0);
+        // Three squares in a row facing down, then one facing up: the one turns.
+        let pts: Vec<[f64; 3]> = (0..10)
+            .map(|i| [(i % 5) as f64, (i / 5) as f64, 0.0])
+            .collect();
+        let strip: Vec<&[usize]> = vec![&[0, 5, 6, 1], &[1, 6, 7, 2], &[2, 7, 8, 3], &[3, 4, 9, 8]];
+        let (cage, shape) = build(&pts, &faces(&strip), |p| p).unwrap();
+        assert_eq!(shape.turned, 1);
+        assert!((0..4).all(|f| normal_z(&cage, f) < 0.0));
+    }
+
+    #[test]
+    fn refuses_a_one_sided_strip() {
+        // A band of four squares whose ends meet with a half twist.
+        let pts: Vec<[f64; 3]> = (0..8)
+            .map(|i| [(i % 4) as f64, (i / 4) as f64, ((i % 4) as f64).sin()])
+            .collect();
+        let band: Vec<&[usize]> = vec![&[0, 1, 5, 4], &[1, 2, 6, 5], &[2, 3, 7, 6], &[3, 4, 0, 7]];
+        let e = build(&pts, &faces(&band), |p| p).err().unwrap();
+        assert!(e.contains("one-sided"), "{e}");
     }
 
     #[test]

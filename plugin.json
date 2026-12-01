@@ -1,7 +1,7 @@
 {
   "id": "obj-cage-importer",
   "name": "OBJ Cage Importer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Opens the polygon cages in an OBJ file as editable Forms, one per object.",
   "min_host_version": "0.52.0",
   "updates": {"github": "AlpDmr/obj-cage-importer"},

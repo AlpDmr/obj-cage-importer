@@ -41,20 +41,26 @@ solidcraft-cli exec file.import '{"path": "cage.obj", "format": "obj-cage-import
 - **Left out, and said so in the import report:** texture coordinates, normals, materials, lines,
   points and curves. A Form keeps the cage's shape only.
 
+Faces that disagree with their neighbours about which way is out are turned to agree, and a
+closed cage whose faces all face in is turned to face out; the import report counts them. Of an
+open cage, the side most of its faces face is kept.
+
 Each object's cage must be one SolidCraft can subdivide. An object that is not is left out, with
 the reason in the import report, naming the OBJ vertex numbers and lines to fix:
 
-- every edge belongs to one or two faces, and the faces on either side of an edge agree about
-  which way is out;
+- every edge belongs to one or two faces;
+- the surface has two sides (a Möbius strip has one, so no turning makes its faces agree);
 - around each vertex the faces form one fan (no bow-ties);
 - at most 40,000 points and 30,000 faces, and every point within 100 m of the origin.
 
 The plugin then opens the design privately and checks that SolidCraft can fit each Form as a CAD
 body. A Form it can't fit still opens, with its cage, and the report says why.
 
-**Fit tolerance.** A Form's CAD body follows its subdivision surface within 0.01 mm, SolidCraft's
-default, or 0.02 % of the Form's largest side when that is more, up to 1 mm: a fixed 0.01 mm
-can't be met by a Form a metre across. Each Form's tolerance is in the import report's details.
+**Fit tolerance.** A Form's CAD body follows its subdivision surface within 0.05 mm, the app's
+default for new Forms, or 0.02 % of the Form's largest side when that is more, up to 1 mm: no
+fixed tolerance can be met by a large enough Form
+([tangency-labs/solidcraft#24953](https://github.com/tangency-labs/solidcraft/issues/24953)).
+Each Form's tolerance is in the import report's details.
 
 **Creases.** OBJ has no standard way to store subdivision creases, so none are read. Add them in
 SolidCraft with the Form editor's Crease tool.
@@ -81,7 +87,7 @@ checks the reply and the bodies against the case beside it.
 | `src/obj.rs` | Reads the OBJ file's vertices, faces and objects. |
 | `src/cage.rs` | Turns an object into a Form cage and checks it as SolidCraft does. |
 | `src/lib.rs` | The importer: writes the design with a Form feature per object, checks it, and reports what was left out. |
-| `wit/plugin.wit` | The interface between SolidCraft and plugins, from SolidCraft 0.52.0. |
+| `wit/plugin.wit` | The interface between SolidCraft and plugins, from SolidCraft 0.53.0 (unchanged since 0.51.2). |
 
 ## Releases
 
