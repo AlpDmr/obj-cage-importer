@@ -54,13 +54,16 @@ the reason in the import report, naming the OBJ vertex numbers and lines to fix:
 - at most 40,000 points and 30,000 faces, and every point within 100 m of the origin.
 
 The plugin then opens the design privately and checks that SolidCraft can fit each Form as a CAD
-body. A Form it can't fit still opens, with its cage, and the report says why.
+body. A Form it can't fit, even at a raised tolerance, still opens with its cage, and the report
+says why.
 
 **Fit tolerance.** A Form's CAD body follows its subdivision surface within 0.05 mm, the app's
 default for new Forms, or 0.02 % of the Form's largest side when that is more, up to 1 mm: no
 fixed tolerance can be met by a large enough Form
 ([tangency-labs/solidcraft#24953](https://github.com/tangency-labs/solidcraft/issues/24953)).
-Each Form's tolerance is in the import report's details.
+When a Form still can't be fitted, SolidCraft 0.55.0 and later suggest a
+tolerance that works, up to 1 mm; the plugin fits the Form again at it, rounded up, and the import
+report says so. Each Form's tolerance is in the report's details.
 
 **Creases.** OBJ has no standard way to store subdivision creases, so none are read. Add them in
 SolidCraft with the Form editor's Crease tool.
@@ -68,8 +71,9 @@ SolidCraft with the Form editor's Crease tool.
 ## Build and test
 
 You need Rust through [rustup](https://rustup.rs) (`rust-toolchain.toml` installs the toolchain and
-the WebAssembly target), `wasm-tools` (`cargo install wasm-tools`) and SolidCraft 0.52.0 or later,
-which comes with `solidcraft-cli`.
+the WebAssembly target), `wasm-tools` (`cargo install wasm-tools`) and SolidCraft 0.55.0 or later,
+which comes with `solidcraft-cli`. The plugin runs on 0.52.0 and later, but the `sphere-cage` test
+needs the tolerance 0.55.0 suggests.
 
 ```sh
 cargo test                       # the OBJ reader and the cage checks
@@ -87,7 +91,7 @@ checks the reply and the bodies against the case beside it.
 | `src/obj.rs` | Reads the OBJ file's vertices, faces and objects. |
 | `src/cage.rs` | Turns an object into a Form cage and checks it as SolidCraft does. |
 | `src/lib.rs` | The importer: writes the design with a Form feature per object, checks it, and reports what was left out. |
-| `wit/plugin.wit` | The interface between SolidCraft and plugins, from SolidCraft 0.53.0 (unchanged since 0.51.2). |
+| `wit/plugin.wit` | The interface between SolidCraft and plugins, from SolidCraft 0.55.0. |
 
 ## Releases
 

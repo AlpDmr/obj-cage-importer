@@ -54,10 +54,10 @@ impl Guest for Importer {
             .rsplit_once('.')
             .map_or(file.name.as_str(), |(stem, _)| stem);
         let stem = if stem.is_empty() { "Cage" } else { stem };
-        let (made, mut report) =
+        let (mut made, mut report) =
             convert(&text, &file.name, stem, &options).map_err(PluginError::Unsupported)?;
+        check_fit(&mut made, &mut report);
         let made = made.to_string();
-        check_fit(&made, &mut report);
         for chunk in made.as_bytes().chunks(1 << 20) {
             design::write(chunk)?;
         }
@@ -118,10 +118,104 @@ impl Options {
     }
 }
 
-/// Opens the design in a private session and reports each Form SolidCraft could not fit as CAD.
-/// The Form stays in the design with its cage, so it can be edited; a design that can't be
-/// checked is reported as unchecked.
-fn check_fit(made: &str, report: &mut Value) {
+/// The phrase SolidCraft (0.55.0 and later) ends a failed fit with, before the tolerance in mm.
+const SUGGESTION: &str = "Try a CAD fit tolerance of at least ";
+/// How many times the design is checked: once, then again after each round of raised tolerances.
+const CHECKS: usize = 3;
+
+/// Opens the design in a private session and checks that SolidCraft can fit each Form as CAD.
+/// A Form that fails with a suggested tolerance (SolidCraft 0.55.0 and later) is tried again at
+/// it, rounded up; one that still can't be fitted stays in the design with its cage and is
+/// reported. A design that can't be checked is reported as unchecked.
+fn check_fit(design: &mut Value, report: &mut Value) {
+    let mut raised: Vec<(u64, String, String)> = Vec::new();
+    let mut failures = Vec::new();
+    for round in 0..CHECKS {
+        let timeline = match inspect(design) {
+            Ok(timeline) => timeline,
+            Err(why) => return unchecked(report, &why),
+        };
+        failures = timeline
+            .iter()
+            .filter_map(|f| {
+                Some((
+                    f["id"].as_u64()?,
+                    f["name"].as_str().unwrap_or_default().to_string(),
+                    f["error"].as_str()?.to_string(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        if round + 1 == CHECKS {
+            break;
+        }
+        let mut retried = false;
+        for (id, _, error) in &failures {
+            let Some(next) = suggested(error) else {
+                continue;
+            };
+            let Some(feature) = design["features"]
+                .as_array_mut()
+                .and_then(|f| f.iter_mut().find(|f| f["id"] == *id))
+            else {
+                continue;
+            };
+            let current = feature["tolerance"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            if current == next {
+                continue;
+            }
+            feature["tolerance"] = json!(next);
+            match raised.iter_mut().find(|r| r.0 == *id) {
+                Some(entry) => entry.2 = next,
+                None => raised.push((*id, current, next)),
+            }
+            retried = true;
+        }
+        if !retried {
+            break;
+        }
+    }
+    let failed: Vec<u64> = failures.iter().map(|f| f.0).collect();
+    for (id, from, to) in &raised {
+        if failed.contains(id) {
+            continue;
+        }
+        let name = feature_name(design, *id);
+        push(
+            report,
+            json!({"severity": "info", "title": "Fit tolerances raised", "subject": name,
+            "message": format!("{name} could not be fitted within {from}, so it was fitted within {to}, the tolerance SolidCraft suggested."),
+            "code": "tolerance-raised"}),
+        );
+        set_detail(report, &name, "tolerance", json!(to));
+    }
+    if !failures.is_empty() {
+        let count = failures.len();
+        let forms = if count == 1 {
+            "1 Form".to_string()
+        } else {
+            format!("{count} Forms")
+        };
+        let summary = report["summary"].as_str().unwrap_or_default().to_string();
+        report["summary"] = json!(format!("{summary}; {forms} could not be fitted as CAD"));
+    }
+    for (_, name, error) in failures {
+        push(
+            report,
+            json!({"severity": "degraded", "title": "Forms that could not be fitted", "subject": name,
+            "message": format!("SolidCraft could not turn {name} into a CAD body: {error}. The Form keeps its cage; edit it, or simplify the cage, to fit it."),
+            "code": "not-fitted"}),
+        );
+        set_detail(report, &name, "status", json!("opened, not fitted"));
+        set_detail(report, &name, "reason", json!(error));
+    }
+}
+
+/// The design's timeline as SolidCraft evaluates it in a private session.
+fn inspect(design: &Value) -> Result<Vec<Value>, String> {
+    let made = design.to_string();
     let checked = (|| -> Result<Value, String> {
         for chunk in made.as_bytes().chunks(1 << 20) {
             evaluate::stage(chunk).map_err(|e| format!("{e:?}"))?;
@@ -130,33 +224,40 @@ fn check_fit(made: &str, report: &mut Value) {
         serde_json::from_str(&reply).map_err(|e| e.to_string())
     })();
     evaluate::reset();
-    let timeline = match checked {
-        Ok(reply) if reply.get("error").is_none() => {
-            reply["timeline"].as_array().cloned().unwrap_or_default()
-        }
-        Ok(reply) => {
-            return unchecked(report, reply["error"].as_str().unwrap_or("no reason given"));
-        }
-        Err(error) => return unchecked(report, &error),
-    };
-    for feature in timeline {
-        let Some(error) = feature["error"].as_str() else {
-            continue;
-        };
-        let name = feature["name"].as_str().unwrap_or_default();
-        push(
-            report,
-            json!({"severity": "degraded", "title": "Forms that could not be fitted", "subject": name,
-            "message": format!("SolidCraft could not turn {name} into a CAD body: {error}. The Form keeps its cage;                 edit it, or simplify the cage, to fit it."),
-            "code": "not-fitted"}),
-        );
-        if let Some(object) = report["details"]["objects"]
-            .as_array_mut()
-            .and_then(|o| o.iter_mut().find(|o| o["name"] == name))
-        {
-            object["status"] = json!("opened, not fitted");
-            object["reason"] = json!(error);
-        }
+    let reply = checked?;
+    match reply.get("error") {
+        None => Ok(reply["timeline"].as_array().cloned().unwrap_or_default()),
+        Some(error) => Err(error.as_str().unwrap_or("no reason given").to_string()),
+    }
+}
+
+/// The tolerance a failed fit's error suggests, rounded up to two digits, when it has one that
+/// SolidCraft allows.
+fn suggested(error: &str) -> Option<String> {
+    let (_, rest) = error.split_once(SUGGESTION)?;
+    let number: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let value: f64 = number.parse().ok()?;
+    (value.is_finite() && value > 0.0 && value <= MAX_TOLERANCE_MM).then(|| millimetres(value))
+}
+
+fn feature_name(design: &Value, id: u64) -> String {
+    design["features"]
+        .as_array()
+        .and_then(|f| f.iter().find(|f| f["id"] == id))
+        .and_then(|f| f["name"].as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn set_detail(report: &mut Value, name: &str, key: &str, value: Value) {
+    if let Some(object) = report["details"]["objects"]
+        .as_array_mut()
+        .and_then(|o| o.iter_mut().find(|o| o["name"] == name))
+    {
+        object[key] = value;
     }
 }
 
@@ -177,10 +278,14 @@ fn unchecked(report: &mut Value, why: &str) {
 
 /// The fit tolerance for a Form whose largest side is `size` mm, rounded up to two digits.
 fn tolerance(size: f64) -> String {
-    let t = (size * RELATIVE_TOLERANCE).clamp(MIN_TOLERANCE_MM, MAX_TOLERANCE_MM);
+    millimetres((size * RELATIVE_TOLERANCE).clamp(MIN_TOLERANCE_MM, MAX_TOLERANCE_MM))
+}
+
+/// `t` mm rounded up to two significant digits, at most the largest tolerance, as text.
+fn millimetres(t: f64) -> String {
     let digits = (1 - t.log10().floor() as i32).max(0);
     let step = 10f64.powi(-digits);
-    let t = ((t / step).ceil() * step).min(MAX_TOLERANCE_MM);
+    let t = ((t / step - 1e-9).ceil() * step).min(MAX_TOLERANCE_MM);
     let text = format!("{t:.*}", digits as usize);
     let text = if text.contains('.') {
         text.trim_end_matches('0').trim_end_matches('.')
@@ -250,8 +355,11 @@ fn convert(
             "tolerance": fit, "quads": shape.quads, "triangles": shape.triangles, "other_faces": shape.ngons, "open_edges": shape.open_edges,
             "turned_faces": shape.turned}));
         if shape.turned > 0 {
-            let (faces, verb, whose) =
-                if shape.turned == 1 { ("1 face".to_string(), "was", "its") } else { (format!("{} faces", shape.turned), "were", "their") };
+            let (faces, verb, whose) = if shape.turned == 1 {
+                ("1 face".to_string(), "was", "its")
+            } else {
+                (format!("{} faces", shape.turned), "were", "their")
+            };
             items.push(json!({"severity": "info", "title": "Faces turned to face out", "subject": name,
                 "message": format!("{faces} of {name} {verb} turned to agree with {whose} neighbours and face out of the cage."),
                 "code": "turned-faces"}));
@@ -387,6 +495,23 @@ mod tests {
         assert_eq!(tolerance(777.0), "0.16 mm");
         assert_eq!(tolerance(2000.0), "0.4 mm");
         assert_eq!(tolerance(1e6), "1 mm");
+    }
+
+    #[test]
+    fn reads_the_suggested_tolerance_rounded_up() {
+        let error = |t: &str| {
+            format!(
+                "subdivision: sampled CAD fit deviation {t} mm exceeds 0.050000 mm. {SUGGESTION}{t} mm"
+            )
+        };
+        assert_eq!(suggested(&error("0.070111")).as_deref(), Some("0.071 mm"));
+        assert_eq!(suggested(&error("0.701107")).as_deref(), Some("0.71 mm"));
+        assert_eq!(suggested(&error("0.070000")).as_deref(), Some("0.07 mm"));
+        assert_eq!(suggested(&error("1.000000")).as_deref(), Some("1 mm"));
+        assert_eq!(
+            suggested("mesh budget exceeded; best sampled deviation 1.780810 mm"),
+            None
+        );
     }
 
     #[test]

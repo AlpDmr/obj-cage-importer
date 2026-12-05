@@ -1,0 +1,12 @@
+{
+  "entry": "open",
+  "description": "A Form that can't be fitted within 0.05 mm is tried again at the tolerance SolidCraft suggests, and opens fitted (SolidCraft 0.55.0 and later).",
+  "file": "sphere-cage.obj",
+  "params": {"units": "mm", "up": "z"},
+  "expect": {
+    "reply": {"bodies": 1, "loss_report": {"summary": "Opened 1 cage as a Form",
+      "items": [{"code": "tolerance-raised", "subject": "Sphere"}],
+      "details": {"objects": [{"status": "opened", "tolerance": "0.071 mm"}]}}},
+    "model": {"body_count": 1}
+  }
+}
