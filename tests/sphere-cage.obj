@@ -1,4 +1,4 @@
-# A sphere's quad cage, 100 mm across, Z up: at 0.05 mm it can't be fitted, and SolidCraft 0.55.0 suggests a tolerance that works.
+# A sphere's quad cage, 100 mm across, Z up: SolidCraft 0.55.0 to 0.68.0 can't fit it at 0.05 mm and suggest a tolerance that works; 0.71.0 fits it.
 o Sphere
 v 0.0 0.0 50.0
 v 19.134171618254488 0.0 46.19397662556434
